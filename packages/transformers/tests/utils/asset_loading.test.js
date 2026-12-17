@@ -1,4 +1,5 @@
 import { jest } from "@jest/globals";
+import nodeFs from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -801,6 +802,30 @@ describe("Internal asset loading", () => {
     const revision = "refs/pr/42";
     expect(await getModelJSON(MODEL, filename, true, { revision })).toEqual({ updated: true });
     expect(env.fetch.mock.calls.map(([url]) => url)).toEqual([`https://huggingface.co/${MODEL}/resolve/refs%2Fpr%2F42/metadata/config.json`]);
+  });
+
+  it("does not stream a local model file when only its path is requested", async () => {
+    await withTempDirectory(async (directory) => {
+      const filename = "model.onnx";
+      const filePath = path.join(directory, filename);
+      const bytes = Uint8Array.of(1, 2, 3);
+      await fs.writeFile(filePath, bytes);
+      env.allowLocalModels = true;
+      env.allowRemoteModels = false;
+
+      const createReadStream = jest.spyOn(nodeFs, "createReadStream");
+      try {
+        expect(await getModelFile(directory, filename, true, { local_files_only: true }, true)).toBe(filePath);
+        expect(createReadStream).not.toHaveBeenCalled();
+
+        const result = await getModelFile(directory, filename, true, { local_files_only: true, progress_callback: () => {} });
+        expect(result).toEqual(bytes);
+        expect(createReadStream).toHaveBeenCalledTimes(1);
+        expect(createReadStream).toHaveBeenCalledWith(filePath);
+      } finally {
+        createReadStream.mockRestore();
+      }
+    });
   });
 
   it("reads actual local source files without renaming, versioning, or deleting them", async () => {

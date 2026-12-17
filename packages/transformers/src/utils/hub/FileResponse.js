@@ -16,6 +16,8 @@ const CONTENT_TYPE_MAP = {
 };
 
 export class FileResponse {
+    #body = null;
+
     /**
      * Creates a new `FileResponse` object.
      * @param {string} filePath
@@ -33,9 +35,20 @@ export class FileResponse {
             this.headers.set('content-length', stats.size.toString());
 
             this.updateContentType();
+        } else {
+            this.status = 404;
+            this.statusText = 'Not Found';
+        }
+    }
 
-            const stream = fs.createReadStream(filePath);
-            this.body = new ReadableStream({
+    get body() {
+        if (!this.exists) {
+            return null;
+        }
+
+        if (this.#body === null) {
+            const stream = fs.createReadStream(this.filePath);
+            this.#body = new ReadableStream({
                 start(controller) {
                     stream.on('data', (chunk) => controller.enqueue(chunk));
                     stream.on('end', () => controller.close());
@@ -45,11 +58,8 @@ export class FileResponse {
                     stream.destroy();
                 },
             });
-        } else {
-            this.status = 404;
-            this.statusText = 'Not Found';
-            this.body = null;
         }
+        return this.#body;
     }
 
     /**
